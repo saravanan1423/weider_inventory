@@ -134,7 +134,7 @@ export default function UserManagement() {
             type="password"
             autoComplete="new-password"
             required={!editing}
-            minLength={10}
+            minLength={8}
             maxLength={128}
             value={form.password}
             onChange={(e) => update("password", e.target.value)}

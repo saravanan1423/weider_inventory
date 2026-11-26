@@ -85,11 +85,13 @@ export default function QuotationList({
                     <td className="align-right">{currency(v.total)}</td>
                     <td>
                       <span
-                        className={`workflow-status ${v.status === "approved" ? "approved" : ""}`}
+                        className={`workflow-status ${v.status || "pending"}`}
                       >
                         {v.status === "approved"
                           ? "Approved"
-                          : "Pending approval"}
+                          : v.status === "rejected"
+                            ? "Rejected"
+                            : "Pending approval"}
                       </span>
                     </td>
                     <td>

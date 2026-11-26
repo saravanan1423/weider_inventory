@@ -11,7 +11,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Bell,
-  Users,
 } from "lucide-react";
 import WorkspaceSidebar from "./components/WorkspaceSidebar";
 import Field from "./components/Field";
@@ -22,19 +21,33 @@ import ItemsTable from "./components/ItemsTable";
 import QuotationTerms from "./components/QuotationTerms";
 import QuotationList from "./components/QuotationList";
 import QuotationPreview from "./components/QuotationPreview";
-import ApprovalRequests from "./components/ApprovalRequests";
+import ApprovalManagement from "./components/ApprovalManagement";
+import ApprovalPopup from "./components/ApprovalPopup";
 import UserManagement from "./components/UserManagement";
+import CustomerMaster from "./components/CustomerMaster";
+import ProductMaster from "./components/ProductMaster";
+import { BrandMaster, ModelMaster } from "./components/CatalogMasters";
 import {
   newQuotation,
   totals,
   quoteValidityDate,
   updateQuotationField,
+  party,
 } from "./lib/quotation";
 import { api } from "./lib/api";
 
 export default function App({ user, userCanPrintApproved = true, onLogout }) {
   const admin = user?.role === "admin";
   const [requests, setRequests] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [products, setProducts] = useState([]);
+  const [brands, setBrands] = useState([]);
+  const [models, setModels] = useState([]);
+  const [productEditing, setProductEditing] = useState(undefined);
+  const [brandEditing, setBrandEditing] = useState(undefined);
+  const [modelEditing, setModelEditing] = useState(undefined);
+  const [approvalPopup, setApprovalPopup] = useState(false);
+  const approvalPromptShown = useRef(false);
   const [dirty, setDirty] = useState(false);
   const [quote, setQuote] = useState(newQuotation);
   const [view, setView] = useState("editor");
@@ -60,6 +73,12 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
     number: quote.number || nextNumber,
   };
   const sum = totals(current);
+  const pendingApproval =
+    !admin && Boolean(quote.id) && quote.status === "pending" && !dirty;
+  const approved =
+    !admin && Boolean(quote.id) && quote.status === "approved" && !dirty;
+  const rejected =
+    !admin && Boolean(quote.id) && quote.status === "rejected" && !dirty;
   const canPreview =
     admin ||
     (userCanPrintApproved && quote.id && quote.status === "approved" && !dirty);
@@ -115,7 +134,7 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
     if (!id || previewLoading) return;
     const requestId = ++previewRequest.current;
     setPreviewError("");
-    if (id === quote.id) {
+    if (admin && id === quote.id) {
       setPreviewQuote(null);
       return;
     }
@@ -131,10 +150,7 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
   }
   async function load() {
     try {
-      const [savedQuotes, next] = await Promise.all([
-        api("/quotations"),
-        api("/quotations/next-number"),
-      ]);
+      const savedQuotes = await api("/quotations");
       const quotationsWithValidity = await Promise.all(
         savedQuotes.map(async (saved) => {
           // Older running Flask instances do not include validity in list responses.
@@ -157,17 +173,69 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
           ? { ...previous, status: latest.status }
           : previous;
       });
-      setNextNumber(next.number);
-      if (admin) setRequests((await api("/approval-requests")) || []);
+      if (admin) {
+        const pending = (await api("/approval-requests")) || [];
+        setRequests(pending);
+        if (!approvalPromptShown.current) {
+          approvalPromptShown.current = true;
+          setApprovalPopup(pending.length > 0);
+        } else if (!pending.length) setApprovalPopup(false);
+      }
     } catch (error) {
       setError(error.message);
     }
   }
+  async function loadCustomers() {
+    setCustomers((await api("/customers")) || []);
+  }
+  async function loadProducts() {
+    setProducts((await api("/products")) || []);
+  }
+  async function loadBrands() {
+    setBrands((await api("/brands")) || []);
+  }
+  async function loadModels() {
+    setModels((await api("/models")) || []);
+  }
+  async function addBrandFromProduct(name) {
+    const created = await api("/brands", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+    await loadBrands();
+    return created;
+  }
+  async function addModelFromProduct(name, brandName) {
+    const created = await api("/models", {
+      method: "POST",
+      body: JSON.stringify({ name, brandName }),
+    });
+    await loadModels();
+    return created;
+  }
+  useEffect(() => {
+    loadCustomers().catch((e) => setError(e.message));
+  }, []);
   useEffect(() => {
     load();
     const timer = setInterval(load, 30000);
     return () => clearInterval(timer);
   }, []);
+  useEffect(() => {
+    if (quote.id) return;
+    let cancelled = false;
+    setNextNumber("");
+    api(`/quotations/next-number?date=${encodeURIComponent(quote.date)}`)
+      .then((next) => {
+        if (!cancelled) setNextNumber(next.number);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [quote.id, quote.date, quotes.length]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 4000);
@@ -194,6 +262,24 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
       ),
     }));
   };
+  function selectCustomer(customer) {
+    const { id, revision, ...details } = customer;
+    setDirty(true);
+    setQuote((previous) => ({
+      ...previous,
+      customerId: id,
+      billTo: { ...party(), ...details },
+    }));
+  }
+  function changeBillTo(value) {
+    setDirty(true);
+    setQuote((previous) => ({
+      ...previous,
+      billTo: value,
+      customerId:
+        value.name !== previous.billTo.name ? null : previous.customerId,
+    }));
+  }
   const newQuote = () => {
     editorRequest.current += 1;
     setQuoteLoading(false);
@@ -223,6 +309,7 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
       editorDrafts.current.set(saved.id, { quote: saved, same, dirty: false });
       setNotice(`${saved.number} submitted for approval`);
       await load();
+      await loadCustomers();
     } catch (error) {
       setError(error.message);
     } finally {
@@ -261,24 +348,48 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
     }
   }
   async function approve(target) {
+    return decide(target, "approved");
+  }
+  async function reject(target) {
+    return decide(target, "rejected");
+  }
+  async function decide(target, status) {
     if (target.id === quote.id && dirty) {
-      setError("Save your changes before approving this quotation.");
+      setError("Save your changes before deciding on this quotation.");
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const approved = await api(`/quotations/${target.id}/approve`, {
-        method: "POST",
-        body: JSON.stringify({ revision: target.revision }),
-      });
+      const approved = await api(
+        `/quotations/${target.id}/${status === "approved" ? "approve" : "reject"}`,
+        {
+          method: "POST",
+          body: JSON.stringify({ revision: target.revision }),
+        },
+      );
       if (approved.id === quote.id) {
         setQuote(approved);
         setDirty(false);
       }
       editorDrafts.current.delete(approved.id);
-      setNotice(`${approved.number} approved`);
+      setNotice(`${approved.number} ${status}`);
       await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function previewSaved(target) {
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await api(`/quotations/${target.id}/preview`);
+      setPreviewQuote(saved);
+      setPreviewError("");
+      setPreviewLoading(false);
+      setPreview(true);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -308,12 +419,30 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
   return (
     <div className="app erp-sidebar-layout flex h-screen w-full flex-col overflow-hidden md:flex-row">
       <WorkspaceSidebar
+        isAdmin={admin}
+        user={user}
+        onLogout={onLogout}
         view={view}
         count={quotes.length}
-        newQuote={newQuote}
         setView={(value) => {
           setView(value);
-          if (value === "list") load();
+          setProductEditing(undefined);
+          setBrandEditing(undefined);
+          setModelEditing(undefined);
+          if (value === "list" || value === "requests") load();
+          if (value === "customers")
+            loadCustomers().catch((e) => setError(e.message));
+          if (value === "products") {
+            loadProducts().catch((e) => setError(e.message));
+            loadBrands().catch((e) => setError(e.message));
+            loadModels().catch((e) => setError(e.message));
+          }
+          if (value === "brands")
+            loadBrands().catch((e) => setError(e.message));
+          if (value === "models") {
+            loadModels().catch((e) => setError(e.message));
+            loadBrands().catch((e) => setError(e.message));
+          }
         }}
       />
       <main className="main">
@@ -324,18 +453,53 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
               {
                 editor: "Sales Quotation",
                 list: "Quotation Dashboard",
-                requests: "Approval Requests",
+                requests: "Approval Management",
                 users: "User Management",
+                customers: "Customer Master",
+                products: "Product Master",
+                brands: "Brand Master",
+                models: "Model Master",
               }[view]
             }
           </h1>
           <div className="heading-actions">
+            {view === "products" && productEditing !== undefined && (
+              <button
+                className="button"
+                type="button"
+                disabled={busy}
+                onClick={() => setProductEditing(undefined)}
+              >
+                Back to products
+              </button>
+            )}
+            {view === "brands" && brandEditing !== undefined && (
+              <button
+                className="button"
+                type="button"
+                disabled={busy}
+                onClick={() => setBrandEditing(undefined)}
+              >
+                Back to brands
+              </button>
+            )}
+            {view === "models" && modelEditing !== undefined && (
+              <button
+                className="button"
+                type="button"
+                disabled={busy}
+                onClick={() => setModelEditing(undefined)}
+              >
+                Back to models
+              </button>
+            )}
             {admin && (
               <>
                 <button
                   className="button"
                   onClick={() => {
-                    setView("requests");
+                    if (requests.length) setApprovalPopup(true);
+                    else setView("requests");
                     load();
                   }}
                   aria-label={`Approval requests (${requests.length})`}
@@ -343,20 +507,8 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
                   <Bell size={18} />
                   <span className="notification-count">{requests.length}</span>
                 </button>
-                <button className="button" onClick={() => setView("users")}>
-                  <Users size={18} />
-                  Accounts
-                </button>
               </>
             )}
-            <div className="session-actions">
-              <span>
-                {user?.name} · {admin ? "Admin" : "User"}
-              </span>
-              <button className="button" onClick={onLogout}>
-                Sign out
-              </button>
-            </div>
             {view === "editor" && (
               <div
                 className="quotation-record-navigation"
@@ -419,14 +571,26 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
                   className="button primary"
                   type="submit"
                   form="quotation-form"
-                  disabled={busy || quoteLoading}
+                  disabled={
+                    busy ||
+                    quoteLoading ||
+                    pendingApproval ||
+                    approved ||
+                    rejected
+                  }
                 >
                   <Save size={18} />
                   {busy
                     ? "Saving…"
                     : admin
                       ? "Save Quotation"
-                      : "Submit for Approval"}
+                      : pendingApproval
+                        ? "Pending Approval"
+                        : approved
+                          ? "Approved"
+                          : rejected
+                            ? "Rejected"
+                            : "Submit for Approval"}
                 </button>
               </>
             )}
@@ -440,60 +604,50 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
             </button>
           </div>
         )}
-        {view === "editor" && (
-          <div className="workflow-banner">
-            <span
-              className={`workflow-status ${!dirty && quote.status === "approved" ? "approved" : ""}`}
-            >
-              {dirty
-                ? "Unsaved changes"
-                : quote.status === "approved"
-                  ? "Approved"
-                  : quote.id
-                    ? "Pending approval"
-                    : "New quotation"}
-            </span>
-            <p>
-              {admin
-                ? "Review the details, save any changes, then approve the quotation."
-                : "Preview and PDF are available after approval. Saved changes require approval again."}
-            </p>
-            {quote.id && (
-              <button
-                type="button"
-                className="button"
-                disabled={busy || quoteLoading}
-                onClick={() => {
-                  if (
-                    !dirty ||
-                    window.confirm(
-                      "Discard unsaved changes and reload this quotation?",
-                    )
-                  )
-                    open(quote.id, true);
-                }}
-              >
-                Reload saved quotation
-              </button>
-            )}
-            {admin && quote.id && quote.status !== "approved" && (
-              <button
-                type="button"
-                className="button primary"
-                disabled={dirty || busy}
-                onClick={() => approve(quote)}
-              >
-                Approve quotation
-              </button>
-            )}
-          </div>
-        )}
-        {view === "requests" && admin ? (
-          <ApprovalRequests
-            requests={requests}
+        {view === "requests" ? (
+          <ApprovalManagement
+            quotes={quotes}
+            admin={admin}
             open={open}
             approve={approve}
+            reject={reject}
+            preview={previewSaved}
             busy={busy}
+          />
+        ) : view === "customers" ? (
+          <CustomerMaster
+            customers={customers}
+            admin={admin}
+            refresh={loadCustomers}
+          />
+        ) : view === "products" ? (
+          <ProductMaster
+            products={products}
+            brands={brands}
+            models={models}
+            admin={admin}
+            refresh={loadProducts}
+            onAddBrand={addBrandFromProduct}
+            onAddModel={addModelFromProduct}
+            editing={productEditing}
+            onEditingChange={setProductEditing}
+          />
+        ) : view === "brands" ? (
+          <BrandMaster
+            brands={brands}
+            admin={admin}
+            refresh={loadBrands}
+            editing={brandEditing}
+            onEditingChange={setBrandEditing}
+          />
+        ) : view === "models" ? (
+          <ModelMaster
+            models={models}
+            brands={brands}
+            admin={admin}
+            refresh={loadModels}
+            editing={modelEditing}
+            onEditingChange={setModelEditing}
           />
         ) : view === "users" && admin ? (
           <UserManagement />
@@ -547,7 +701,9 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
                   title="Bill To"
                   icon={UserRound}
                   value={current.billTo}
-                  onChange={(value) => update("billTo", value)}
+                  onChange={changeBillTo}
+                  customers={customers}
+                  onSelectCustomer={selectCustomer}
                 />
                 <PartyForm
                   title="Ship To"
@@ -598,6 +754,20 @@ export default function App({ user, userCanPrintApproved = true, onLogout }) {
           />
         )}
       </main>
+      {admin && approvalPopup && requests.length > 0 && (
+        <ApprovalPopup
+          requests={requests}
+          busy={busy}
+          error={error}
+          onClose={() => setApprovalPopup(false)}
+          open={(id) => {
+            setApprovalPopup(false);
+            open(id, true);
+          }}
+          approve={approve}
+          reject={reject}
+        />
+      )}
       {notice && (
         <div className="toast" role="status">
           <Check size={18} />

@@ -31,8 +31,12 @@ def main():
     settings = load_settings()
     try:
         if args.command == 'init':
-            init_database(settings)
-            print('MySQL database and quotations table are ready.')
+            engine = init_database(settings)
+            from customers import import_billing_customers
+            from products import import_product_brands_and_models
+            imported, skipped = import_billing_customers(engine)
+            import_product_brands_and_models(engine)
+            print(f'MySQL database and tables are ready. Imported {imported} existing billing customers; skipped {skipped} incomplete records.')
         else:
             with get_engine(settings).connect() as connection:
                 connection.execute(text('SELECT 1'))

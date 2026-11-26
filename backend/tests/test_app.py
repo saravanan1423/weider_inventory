@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app import app
 from config import load_settings
-from database import get_engine, users, quotations, quotation_reviews
+from database import get_engine, users, quotations, quotation_reviews, customers
 from werkzeug.security import generate_password_hash
 from manage_db import init_database, server_engine
 
@@ -21,6 +21,161 @@ class ApiHostingTests(unittest.TestCase):
         self.assertIsNone(app.static_folder)
         self.assertEqual(client.get('/index.html').status_code, 404)
         self.assertEqual(client.get('/weider-logo.png').status_code, 404)
+
+
+class ProductValidationTests(unittest.TestCase):
+    def test_load_cell_and_indicator_validation(self):
+        from products import product_details
+
+        load_cell = product_details({
+            'productName': 'Load Cell',
+            'sNo': 'LC-01',
+            'brand': 'Zemic',
+            'model': 'HM9B',
+            'capacity': '30 Ton',
+            'classification': 'Class 4',
+            'cableLength': '12 m',
+            'warranty': 'yes',
+            'coverage': 'replacement',
+            'years': '2',
+            'remarks': 'Waterproof',
+        })
+        self.assertEqual(load_cell['classification'], 'Class 4')
+        self.assertEqual(load_cell['coverage'], 'replacement')
+        self.assertEqual(load_cell['years'], '2')
+        self.assertEqual(load_cell['warrantyUnit'], 'years')
+
+        months_cell = product_details({
+            'productName': 'Load Cell',
+            'sNo': 'LC-02',
+            'brand': 'Zemic',
+            'model': 'BM14G',
+            'warranty': 'yes',
+            'coverage': 'service',
+            'years': '18',
+            'warrantyUnit': 'months',
+        })
+        self.assertEqual(months_cell['years'], '18')
+        self.assertEqual(months_cell['warrantyUnit'], 'months')
+
+        days_indicator = product_details({
+            'productName': 'Indicator',
+            'sNo': 'IND-02',
+            'brand': 'Yaohua',
+            'model': 'A12E',
+            'warranty': 'yes',
+            'coverage': 'service',
+            'years': '180',
+            'warrantyUnit': 'days',
+        })
+        self.assertEqual(days_indicator['years'], '180')
+        self.assertEqual(days_indicator['warrantyUnit'], 'days')
+
+        indicator = product_details({
+            'productName': 'Indicator',
+            'sNo': 'IND-01',
+            'brand': 'Yaohua',
+            'model': 'A12E',
+            'capacity': 'ignored',
+            'classification': 'Class 1',
+            'cableLength': '5 m',
+            'warranty': 'no',
+            'coverage': 'service',
+            'years': '3',
+            'remarks': 'LED',
+        })
+        self.assertEqual(indicator['capacity'], '')
+        self.assertEqual(indicator['classification'], '')
+        self.assertEqual(indicator['cableLength'], '')
+        self.assertEqual(indicator['coverage'], '')
+        self.assertEqual(indicator['years'], '')
+
+        junction_box = product_details({
+            'productName': 'Junction Box',
+            'sNo': 'JB-01',
+            'brand': 'Weider',
+            'signalType': 'Digital',
+            'loadCellCount': '8 Load Cell',
+            'warranty': 'yes',
+            'coverage': 'replacement',
+            'years': '1',
+            'remarks': 'SS enclosure',
+        })
+        self.assertEqual(junction_box['productName'], 'Junction Box')
+        self.assertEqual(junction_box['model'], '')
+        self.assertEqual(junction_box['signalType'], 'Digital')
+        self.assertEqual(junction_box['loadCellCount'], '8 Load Cell')
+
+        jumbo_display = product_details({
+            'productName': 'Jumbo Display',
+            'sNo': 'JD-01',
+            'brand': 'Weider',
+            'model': 'JD-100',
+            'displaySize': '100 mm',
+            'capacity': 'ignored',
+            'signalType': 'ignored',
+            'warranty': 'yes',
+            'coverage': 'service',
+            'years': '1',
+            'remarks': 'Outdoor bright LED',
+        })
+        self.assertEqual(jumbo_display['productName'], 'Jumbo Display')
+        self.assertEqual(jumbo_display['model'], 'JD-100')
+        self.assertEqual(jumbo_display['displaySize'], '100 mm')
+        self.assertEqual(jumbo_display['capacity'], '')
+        self.assertEqual(jumbo_display['signalType'], '')
+
+        other_product = product_details({
+            'productName': 'Other',
+            'sNo': 'OTH-01',
+            'name': 'Thermal Printer Roll',
+            'quantity': '12 box',
+            'warranty': 'yes',
+            'coverage': 'replacement',
+            'years': '6',
+            'warrantyUnit': 'months',
+            'remarks': 'Packed boxes',
+        })
+        self.assertEqual(other_product['productName'], 'Other')
+        self.assertEqual(other_product['name'], 'Thermal Printer Roll')
+        self.assertEqual(other_product['quantity'], '12 box')
+        self.assertEqual(other_product['brand'], '')
+        self.assertEqual(other_product['warranty'], 'yes')
+        self.assertEqual(other_product['coverage'], 'replacement')
+        self.assertEqual(other_product['years'], '6')
+        self.assertEqual(other_product['warrantyUnit'], 'months')
+        self.assertEqual(other_product['remarks'], 'Packed boxes')
+
+        for invalid in [
+            {'productName': 'Scale', 'brand': 'X', 'model': 'Y', 'warranty': 'no'},
+            {'productName': 'Other', 'sNo': '1', 'name': '', 'quantity': '5 No.s', 'warranty': 'no'},
+            {'productName': 'Other', 'sNo': '1', 'name': 'Bolt', 'quantity': 'abc box', 'warranty': 'no'},
+            {'productName': 'Other', 'sNo': '1', 'name': 'Bolt', 'quantity': '5 No.s'},
+            {'productName': 'Load Cell', 'brand': 'X', 'model': 'Y', 'capacity': 'abc kg', 'warranty': 'no'},
+            {'productName': 'Load Cell', 'brand': 'X', 'model': 'Y', 'cableLength': 'long m', 'warranty': 'no'},
+            {'productName': 'Load Cell', 'brand': 'X', 'model': 'Y', 'classification': 'Class 7', 'warranty': 'no'},
+            {'productName': 'Load Cell', 'brand': 'X', 'model': 'Y', 'warranty': 'yes', 'coverage': 'service', 'years': '0'},
+            {'productName': 'Load Cell', 'brand': 'X', 'model': 'Y', 'warranty': 'yes', 'coverage': 'service', 'years': '1', 'warrantyUnit': 'weeks'},
+            {'productName': 'Indicator', 'brand': 'X', 'model': 'Y', 'warranty': 'yes', 'coverage': 'other', 'years': '1'},
+            {'productName': 'Junction Box', 'brand': 'Weider', 'signalType': 'Optical', 'warranty': 'no'},
+            {'productName': 'Junction Box', 'brand': 'Weider', 'loadCellCount': '12 Load Cell', 'warranty': 'no'},
+        ]:
+            with self.assertRaises(ValueError):
+                product_details(invalid)
+
+    def test_product_code_generation_and_serialization(self):
+        import json
+        from products import product_code_for_id, serialize_product
+        self.assertEqual(product_code_for_id(1), '100001')
+        self.assertEqual(product_code_for_id(42), '100042')
+        serialized = serialize_product({
+            'id': 7,
+            'revision': 2,
+            'details': json.dumps({'productName': 'Indicator', 'sNo': 'IND-7', 'brand': 'Yaohua', 'model': 'A12E', 'warranty': 'no', 'coverage': '', 'years': '', 'remarks': ''}),
+        })
+        self.assertEqual(serialized['productCode'], '100007')
+        self.assertEqual(serialized['id'], 7)
+        self.assertEqual(serialized['revision'], 2)
 
 
 @unittest.skipUnless(os.environ.get('RUN_MYSQL_TESTS') == '1', 'Set RUN_MYSQL_TESTS=1 to run database tests')
@@ -80,7 +235,7 @@ class QuotationTests(unittest.TestCase):
         response = self.client.post('/api/quotations', json=self.quote)
         self.assertEqual(response.status_code, 200)
         saved = response.get_json()
-        self.assertEqual(saved['number'], 'QT-00001')
+        self.assertEqual(saved['number'], '2026110401')
         self.assertEqual(saved['totals']['total'], 2224)
         self.assertEqual(saved['totals']['tax'], 324)
         self.assertEqual(saved['totals']['taxable'], 1800)
@@ -95,14 +250,14 @@ class QuotationTests(unittest.TestCase):
 
     def test_next_number_shows_serial_without_creating_a_quotation(self):
         for _ in range(2):
-            self.assertEqual(self.client.get('/api/quotations/next-number').get_json(), {'number': 'QT-00001'})
+            self.assertEqual(self.client.get('/api/quotations/next-number?date=2026-11-04').get_json(), {'number': '2026110401'})
         self.assertEqual(self.client.get('/api/quotations').get_json(), [])
         saved = self.client.post('/api/quotations', json=self.quote).get_json()
-        self.assertEqual(saved['number'], 'QT-00001')
-        self.assertEqual(self.client.get('/api/quotations/next-number').get_json(), {'number': 'QT-00002'})
+        self.assertEqual(saved['number'], '2026110401')
+        self.assertEqual(self.client.get('/api/quotations/next-number?date=2026-11-04').get_json(), {'number': '2026110402'})
         saved['number'] = 'QT-99999'
-        self.assertEqual(self.client.post('/api/quotations', json=saved).get_json()['number'], 'QT-00001')
-        self.assertEqual(self.client.get('/api/quotations/next-number').get_json(), {'number': 'QT-00002'})
+        self.assertEqual(self.client.post('/api/quotations', json=saved).get_json()['number'], '2026110401')
+        self.assertEqual(self.client.get('/api/quotations/next-number?date=2026-11-04').get_json(), {'number': '2026110402'})
 
     def test_validity_date_is_preserved_when_saved_and_reopened(self):
         payload = copy.deepcopy(self.quote)
@@ -222,6 +377,7 @@ class QuotationTests(unittest.TestCase):
         self.assertTrue(all(status == 200 for status, _ in results))
         self.assertEqual(len({payload['number'] for _, payload in results}), 8)
         self.assertEqual(len({payload['id'] for _, payload in results}), 8)
+        self.assertEqual({payload['number'] for _, payload in results}, {f'20261104{i:02d}' for i in range(1, 9)})
         self.assertEqual(len(self.client.get('/api/quotations').get_json()), 8)
 
     def test_login_logout_and_api_protection(self):
@@ -344,6 +500,157 @@ class QuotationTests(unittest.TestCase):
         with get_engine(self.settings).begin() as connection:
             connection.execute(auth_sessions.update().values(expires_at=utcnow() - timedelta(seconds=1)))
         self.assertEqual(self.client.get('/api/auth/me').status_code, 401)
+
+    def test_rejection_is_admin_only_and_users_can_edit_and_resubmit(self):
+        user, _ = self.create_regular_user()
+        saved = user.post('/api/quotations', json=self.quote).get_json()
+        endpoint = f"/api/quotations/{saved['id']}/reject"
+        self.assertEqual(user.post(endpoint, json={'revision': saved['revision']}).status_code, 403)
+        self.assertEqual(self.client.post(endpoint, json={'revision': 0}).status_code, 409)
+        rejected = self.client.post(endpoint, json={'revision': saved['revision']}).get_json()
+        self.assertEqual(rejected['status'], 'rejected')
+        self.assertEqual(user.get(f"/api/quotations/{saved['id']}/preview").status_code, 403)
+        self.assertEqual(self.client.get('/api/approval-requests').get_json(), [])
+        listed = user.get('/api/quotations').get_json()[0]
+        self.assertEqual(listed['status'], 'rejected')
+        self.assertEqual(listed['products'][0]['name'], 'Industrial scale')
+        self.assertEqual(listed['requestedBy'], 'Sales Person')
+        self.assertEqual(self.client.post(f"/api/quotations/{saved['id']}/approve", json={'revision': rejected['revision']}).status_code, 409)
+        rejected['items'][0]['price'] = 1500
+        resubmitted = user.post('/api/quotations', json=rejected).get_json()
+        self.assertEqual(resubmitted['status'], 'pending')
+        self.assertEqual(resubmitted['revision'], 2)
+        self.assertEqual(self.client.post(f"/api/quotations/{saved['id']}/approve", json={'revision': 2}).get_json()['status'], 'approved')
+
+    def test_daily_numbering_restarts_and_saved_numbers_remain_unchanged(self):
+        first = self.client.post('/api/quotations', json=self.quote).get_json()
+        self.assertEqual(first['number'], '2026110401')
+        second_day = copy.deepcopy(self.quote)
+        second_day['date'] = '2026-11-05'
+        second = self.client.post('/api/quotations', json=second_day).get_json()
+        self.assertEqual(second['number'], '2026110501')
+        first['date'] = '2026-11-05'
+        edited = self.client.post('/api/quotations', json=first).get_json()
+        self.assertEqual(edited['number'], '2026110401')
+        self.assertEqual(self.client.post('/api/quotations', json=self.quote).get_json()['number'], '2026110402')
+        for invalid in ['bad', '2026-02-30', '20261104', '']:
+            self.assertEqual(self.client.get('/api/quotations/next-number', query_string={'date': invalid}).status_code, 400)
+
+    def test_customer_master_is_saved_automatically_and_deduplicated(self):
+        user, _ = self.create_regular_user()
+        self.assertEqual(app.test_client().get('/api/customers').status_code, 401)
+        payload = copy.deepcopy(self.quote)
+        payload['billTo'].update(address1='12 Industrial Road', address2='Peelamedu', city='Coimbatore', district='Coimbatore',
+                                 pin='641004', gst='33ABCDE1234F1Z5', contactName='Ramesh', email='sales@example.com')
+        saved = user.post('/api/quotations', json=payload).get_json()
+        records = user.get('/api/customers').get_json()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]['id'], saved['customerId'])
+        for field, value in payload['billTo'].items():
+            self.assertEqual(records[0][field], value)
+        repeated = copy.deepcopy(payload)
+        repeated['billTo']['name'] = '  TEST   CUSTOMER  '
+        again = user.post('/api/quotations', json=repeated).get_json()
+        self.assertEqual(again['customerId'], saved['customerId'])
+        self.assertEqual(len(user.get('/api/customers').get_json()), 1)
+
+    def test_selecting_customer_keeps_a_quotation_snapshot_without_overwriting_master(self):
+        original = self.client.post('/api/customers', json={**self.quote['billTo'], 'address1': 'Original address'}).get_json()
+        payload = copy.deepcopy(self.quote)
+        payload['customerId'] = original['id']
+        payload['billTo']['address1'] = 'Quotation-specific address'
+        saved = self.client.post('/api/quotations', json=payload).get_json()
+        self.assertEqual(saved['customerId'], original['id'])
+        self.assertEqual(saved['billTo']['address1'], 'Quotation-specific address')
+        self.assertEqual(self.client.get('/api/customers').get_json()[0]['address1'], 'Original address')
+        payload['customerId'] = 99999
+        self.assertEqual(self.client.post('/api/quotations', json=payload).status_code, 400)
+        self.assertEqual(len(self.client.get('/api/quotations').get_json()), 1)
+
+    def test_customer_updates_require_admin_and_current_revision(self):
+        user, _ = self.create_regular_user()
+        record = user.post('/api/customers', json=self.quote['billTo']).get_json()
+        endpoint = f"/api/customers/{record['id']}"
+        changed = {**record, 'address1': 'Updated address'}
+        self.assertEqual(user.put(endpoint, json=changed).status_code, 403)
+        response = self.client.put(endpoint, json=changed)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['address1'], 'Updated address')
+        self.assertEqual(self.client.put(endpoint, json=changed).status_code, 409)
+        for phone in ['123', 'letters']:
+            self.assertEqual(user.post('/api/customers', json={**record, 'phone': phone}).status_code, 400)
+
+    def test_billing_backfill_preserves_quotes_and_does_not_duplicate_edited_customers(self):
+        from customers import import_billing_customers
+        import json
+        saved = self.client.post('/api/quotations', json=self.quote).get_json()
+        legacy = {key: value for key, value in saved.items() if key not in ['customerId', 'status', 'revision', 'ownerId', 'approvedAt', 'approvedBy']}
+        engine = get_engine(self.settings)
+        with engine.begin() as connection:
+            connection.execute(customers.delete())
+            connection.execute(quotations.update().where(quotations.c.id == saved['id']).values(payload=json.dumps(legacy)))
+        self.assertEqual(import_billing_customers(engine), (1, 0))
+        record = self.client.get('/api/customers').get_json()[0]
+        self.client.put(f"/api/customers/{record['id']}", json={**record, 'name': 'Renamed company'})
+        self.assertEqual(import_billing_customers(engine), (0, 0))
+        reopened = self.client.get(f"/api/quotations/{saved['id']}").get_json()
+        self.assertEqual(reopened['number'], saved['number'])
+        self.assertEqual(reopened['billTo'], saved['billTo'])
+        self.assertEqual(reopened['totals'], saved['totals'])
+        self.assertEqual(reopened['customerId'], record['id'])
+
+    def test_product_master_crud_and_permissions(self):
+        user, _ = self.create_regular_user()
+        self.assertEqual(app.test_client().get('/api/products').status_code, 401)
+        created = user.post('/api/products', json={
+            'productName': 'Load Cell', 'sNo': 'LC-10', 'brand': 'Zemic', 'model': 'HM9B',
+            'capacity': '30 Ton', 'classification': 'Class 5', 'cableLength': '10 m',
+            'warranty': 'yes', 'coverage': 'service', 'years': '2', 'remarks': 'Tested',
+        })
+        self.assertEqual(created.status_code, 200)
+        record = created.get_json()
+        self.assertEqual(record['classification'], 'Class 5')
+        self.assertEqual(record['productCode'], f"{100000 + record['id']}")
+        self.assertEqual(len(user.get('/api/products').get_json()), 1)
+        looked_up = user.get('/api/products/lookup', query_string={'code': record['productCode']})
+        self.assertEqual(looked_up.status_code, 200)
+        self.assertEqual(looked_up.get_json()['id'], record['id'])
+        self.assertEqual(user.get('/api/products/lookup', query_string={'code': '999999'}).status_code, 404)
+        self.assertEqual(user.get('/api/products/lookup').status_code, 400)
+        changed = {**record, 'capacity': '40 Ton'}
+        self.assertEqual(user.put(f"/api/products/{record['id']}", json=changed).status_code, 403)
+        updated = self.client.put(f"/api/products/{record['id']}", json=changed)
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.get_json()['capacity'], '40 Ton')
+        self.assertEqual(updated.get_json()['productCode'], record['productCode'])
+        self.assertEqual(self.client.put(f"/api/products/{record['id']}", json=changed).status_code, 409)
+
+    def test_brand_and_model_masters_crud_permissions_and_duplicates(self):
+        user, _ = self.create_regular_user()
+        self.assertEqual(app.test_client().get('/api/brands').status_code, 401)
+        self.assertEqual(app.test_client().get('/api/models').status_code, 401)
+
+        brand = user.post('/api/brands', json={'name': 'Zemic'}).get_json()
+        self.assertEqual(brand['name'], 'Zemic')
+        self.assertEqual(user.post('/api/brands', json={'name': '  zemic  '}).status_code, 409)
+
+        model = user.post('/api/models', json={'name': 'HM9B', 'brandName': 'Zemic'}).get_json()
+        self.assertEqual(model['name'], 'HM9B')
+        self.assertEqual(model['brandName'], 'Zemic')
+        self.assertEqual(user.post('/api/models', json={'name': 'hm9b', 'brandName': 'Zemic'}).status_code, 409)
+
+        self.assertEqual(user.put(f"/api/brands/{brand['id']}", json={**brand, 'name': 'Zemic Corp'}).status_code, 403)
+        renamed = self.client.put(f"/api/brands/{brand['id']}", json={**brand, 'name': 'Zemic Corp'})
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual(renamed.get_json()['name'], 'Zemic Corp')
+        self.assertEqual(self.client.get('/api/models').get_json()[0]['brandName'], 'Zemic Corp')
+        self.assertEqual(self.client.put(f"/api/brands/{brand['id']}", json={**brand, 'name': 'Other'}).status_code, 409)
+
+        latest_model = self.client.get('/api/models').get_json()[0]
+        self.assertEqual(user.put(f"/api/models/{latest_model['id']}", json={**latest_model, 'name': 'HM9B-2'}).status_code, 403)
+        updated_model = self.client.put(f"/api/models/{latest_model['id']}", json={**latest_model, 'name': 'HM9B-2'})
+        self.assertEqual(updated_model.status_code, 200)
+        self.assertEqual(updated_model.get_json()['name'], 'HM9B-2')
 
 
 if __name__ == '__main__':

@@ -17,17 +17,23 @@ test("preview moves through saved quotes in order and keeps the editor draft", a
     billTo: { ...newQuotation().billTo, name: `Customer ${id}` },
   }));
   vi.mocked(api).mockImplementation(async (path) => {
+    if (
+      path === "/customers" ||
+      path === "/products" ||
+      path === "/brands" ||
+      path === "/models"
+    )
+      return [];
     if (path === "/quotations")
-      return [...saved]
-        .reverse()
-        .map((quote) => ({
-          id: quote.id,
-          number: quote.number,
-          customer: quote.billTo.name,
-          date: quote.date,
-          total: 0,
-        }));
-    if (path === "/quotations/next-number") return { number: "QT-00003" };
+      return [...saved].reverse().map((quote) => ({
+        id: quote.id,
+        number: quote.number,
+        customer: quote.billTo.name,
+        date: quote.date,
+        total: 0,
+      }));
+    if (path.startsWith("/quotations/next-number"))
+      return { number: "QT-00003" };
     if (path === "/approval-requests") return [];
     return saved.find(
       (quote) =>
@@ -106,17 +112,23 @@ test("main-screen arrow buttons navigate saved quotations and retain edits", asy
     billTo: { ...newQuotation().billTo, name: `Customer ${id}` },
   }));
   vi.mocked(api).mockImplementation(async (path) => {
+    if (
+      path === "/customers" ||
+      path === "/products" ||
+      path === "/brands" ||
+      path === "/models"
+    )
+      return [];
     if (path === "/quotations")
-      return [...saved]
-        .reverse()
-        .map((quote) => ({
-          id: quote.id,
-          number: quote.number,
-          customer: quote.billTo.name,
-          date: quote.date,
-          total: 0,
-        }));
-    if (path === "/quotations/next-number") return { number: "QT-00003" };
+      return [...saved].reverse().map((quote) => ({
+        id: quote.id,
+        number: quote.number,
+        customer: quote.billTo.name,
+        date: quote.date,
+        total: 0,
+      }));
+    if (path.startsWith("/quotations/next-number"))
+      return { number: "QT-00003" };
     return saved.find((quote) => path === `/quotations/${quote.id}`);
   });
   const host = document.createElement("div");
@@ -188,6 +200,13 @@ test("dashboard shows the actual saved validity date with old and new list respo
       validity: "2026-12-10",
     };
     vi.mocked(api).mockImplementation(async (path) => {
+      if (
+        path === "/customers" ||
+        path === "/products" ||
+        path === "/brands" ||
+        path === "/models"
+      )
+        return [];
       if (path === "/quotations")
         return [
           {
@@ -199,7 +218,8 @@ test("dashboard shows the actual saved validity date with old and new list respo
             ...(includesValidity ? { validity: quote.validity } : {}),
           },
         ];
-      if (path === "/quotations/next-number") return { number: "QT-00002" };
+      if (path.startsWith("/quotations/next-number"))
+        return { number: "QT-00002" };
       if (path === "/quotations/1") return quote;
     });
     const host = document.createElement("div");

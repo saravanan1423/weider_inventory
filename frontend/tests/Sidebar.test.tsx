@@ -30,12 +30,20 @@ test("the mobile sidebar opens and closes through accessible controls", () => {
 });
 
 test("workspace sidebar actions reach the quotation screens", () => {
-  const setView = vi.fn(); const newQuote = vi.fn();
-  const host = render(<WorkspaceSidebar view="editor" count={3} setView={setView} newQuote={newQuote}/>);
+  const setView = vi.fn();
+  const host = render(<WorkspaceSidebar view="editor" count={3} setView={setView}/>);
   act(() => (host.querySelector('[title="Dashboard"]') as HTMLAnchorElement).click());
   expect(setView).toHaveBeenCalledWith("list");
-  act(() => (host.querySelector('[title="New Quotation"]') as HTMLAnchorElement).click());
-  expect(newQuote).toHaveBeenCalledOnce();
+  expect(host.querySelector('[title="New Quotation"]')).toBeNull();
+  act(() => (host.querySelector('[title="Master"]') as HTMLButtonElement).click());
+  act(() => (host.querySelector('[title="Customer Master"]') as HTMLAnchorElement).click());
+  expect(setView).toHaveBeenCalledWith("customers");
+  act(() => (host.querySelector('[title="Product Master"]') as HTMLAnchorElement).click());
+  expect(setView).toHaveBeenCalledWith("products");
+  act(() => (host.querySelector('[title="Brand Master"]') as HTMLAnchorElement).click());
+  expect(setView).toHaveBeenCalledWith("brands");
+  act(() => (host.querySelector('[title="Model Master"]') as HTMLAnchorElement).click());
+  expect(setView).toHaveBeenCalledWith("models");
   expect(host.querySelector('[aria-current="page"]')?.textContent).toContain("Sales Quotation");
 });
 

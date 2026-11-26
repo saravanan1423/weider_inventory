@@ -2,6 +2,7 @@ import Select from "./Select";
 import React from "react";
 import Field from "./Field";
 import { indianStates, unionTerritories } from "../lib/indianStates";
+import CustomerNameInput from "./CustomerNameInput";
 
 export default function PartyForm({
   title,
@@ -10,6 +11,8 @@ export default function PartyForm({
   onChange,
   disabled,
   children,
+  customers,
+  onSelectCustomer,
 }) {
   const field = (key, label, options = {}) => (
     <Field
@@ -40,11 +43,23 @@ export default function PartyForm({
         {children}
       </div>
       <div className="party-fields">
-        {field("name", "Name", {
-          required: true,
-          className: "horizontal",
-          placeholder: "Company or customer name",
-        })}
+        {customers ? (
+          <Field label="Name" required className="horizontal">
+            <CustomerNameInput
+              value={value.name || ""}
+              customers={customers}
+              disabled={disabled}
+              onChange={(name) => onChange({ ...value, name })}
+              onSelect={onSelectCustomer}
+            />
+          </Field>
+        ) : (
+          field("name", "Name", {
+            required: true,
+            className: "horizontal",
+            placeholder: "Company or customer name",
+          })
+        )}
         {field("address1", "Address Line 1", {
           className: "horizontal",
           placeholder: "Street address",

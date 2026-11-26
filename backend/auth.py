@@ -65,8 +65,8 @@ def account_values(data, creating=True):
         raise ValueError('Username must have 3–80 letters, numbers, dots, underscores or hyphens.')
     if not name or len(name) > 120 or role not in ['admin', 'user']:
         raise ValueError('Enter a name and a valid role.')
-    if not isinstance(password, str) or ((creating or password) and not 10 <= len(password) <= 128):
-        raise ValueError('Use a password with 10–128 characters.')
+    if not isinstance(password, str) or ((creating or password) and not 8 <= len(password) <= 128):
+        raise ValueError('Use a password with 8–128 characters.')
     values = dict(username=username, name=name, role=role)
     if 'active' in data and not isinstance(data['active'], bool):
         raise ValueError('Active must be true or false.')
